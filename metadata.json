@@ -1,0 +1,5 @@
+{
+  "name": "AiroBreath HydroTower",
+  "description": "Smart companion for your AiroBreath Hydroponic Tower Air Purifier. Monitor air quality, plant health, and control your purification system.",
+  "requestFramePermissions": ["geolocation", "camera"]
+}
