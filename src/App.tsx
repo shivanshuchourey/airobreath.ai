@@ -15,6 +15,7 @@ import {
   Thermometer,
   Info,
   Calendar,
+  Clock,
   TrendingUp,
   BarChart3,
   Leaf,
@@ -57,7 +58,8 @@ import {
   ChevronLeft,
   Star,
   Share2,
-  ExternalLink
+  ExternalLink,
+  X
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { GoogleGenAI, Type } from "@google/genai";
@@ -80,7 +82,7 @@ import {
 import { format, subDays, startOfDay, endOfDay, isWithinInterval, parseISO } from 'date-fns';
 import { cn } from './lib/utils';
 import { BREATHING_EXERCISES } from './constants';
-import { BreathingSession, AirQualityData, BreathingPhase, ExerciseConfig, HistoricalAQI, HydroTowerStatus, Notification, NotificationSettings } from './types';
+import { BreathingSession, AirQualityData, BreathingPhase, ExerciseConfig, HistoricalAQI, HydroTowerStatus, Notification, NotificationSettings, Plant, WateringSchedule } from './types';
 
 // --- Components ---
 
@@ -200,11 +202,193 @@ const Badge = ({ children, variant = 'default', className }: { children: React.R
   );
 };
 
+const WateringScheduleModal = ({ 
+  plant, 
+  onClose, 
+  onSave 
+}: { 
+  plant: Plant; 
+  onClose: () => void; 
+  onSave: (schedule: WateringSchedule) => void;
+}) => {
+  const [schedule, setSchedule] = useState<WateringSchedule>(plant.schedule || {
+    enabled: true,
+    frequency: 'daily',
+    time: '08:00',
+    intervalHours: 12
+  });
+
+  return (
+    <motion.div 
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="fixed inset-0 z-[400] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-6"
+    >
+      <motion.div 
+        initial={{ scale: 0.9, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        className="bg-white rounded-[32px] w-full max-w-md overflow-hidden shadow-2xl"
+      >
+        <div className="p-6 border-b border-slate-100 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-blue-100 flex items-center justify-center text-blue-600">
+              <Clock className="w-6 h-6" />
+            </div>
+            <div>
+              <h3 className="font-bold text-slate-800">Watering Schedule</h3>
+              <p className="text-xs text-slate-400">{plant.name}</p>
+            </div>
+          </div>
+          <button onClick={onClose} className="p-2 hover:bg-slate-100 rounded-full transition-colors">
+            <X className="w-5 h-5 text-slate-400" />
+          </button>
+        </div>
+
+        <div className="p-8 space-y-8">
+          <div className="flex items-center justify-between p-4 bg-slate-50 rounded-2xl">
+            <div className="flex items-center gap-3">
+              <div className={cn(
+                "w-10 h-10 rounded-xl flex items-center justify-center transition-colors",
+                schedule.enabled ? "bg-emerald-100 text-emerald-600" : "bg-slate-200 text-slate-400"
+              )}>
+                <Check className="w-5 h-5" />
+              </div>
+              <span className="font-bold text-slate-700">Enable Schedule</span>
+            </div>
+            <button 
+              onClick={() => setSchedule(prev => ({ ...prev, enabled: !prev.enabled }))}
+              className={cn(
+                "w-12 h-6 rounded-full relative transition-colors duration-300",
+                schedule.enabled ? "bg-emerald-500" : "bg-slate-300"
+              )}
+            >
+              <div className={cn(
+                "absolute top-1 w-4 h-4 bg-white rounded-full transition-all duration-300",
+                schedule.enabled ? "left-7" : "left-1"
+              )} />
+            </button>
+          </div>
+
+          <div className="space-y-4">
+            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Frequency</label>
+            <div className="grid grid-cols-2 gap-3">
+              {[
+                { id: 'daily', label: 'Daily', icon: <Sun className="w-4 h-4" /> },
+                { id: 'interval', label: 'Interval', icon: <RotateCcw className="w-4 h-4" /> }
+              ].map(mode => (
+                <button
+                  key={mode.id}
+                  onClick={() => setSchedule(prev => ({ ...prev, frequency: mode.id as any }))}
+                  className={cn(
+                    "p-4 rounded-2xl border-2 flex flex-col items-center gap-2 transition-all",
+                    schedule.frequency === mode.id 
+                      ? "border-blue-500 bg-blue-50 text-blue-600" 
+                      : "border-slate-100 bg-white text-slate-400 hover:border-slate-200"
+                  )}
+                >
+                  {mode.icon}
+                  <span className="text-xs font-bold">{mode.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {schedule.frequency === 'daily' ? (
+            <div className="space-y-4">
+              <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Watering Time</label>
+              <div className="relative">
+                <Clock className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
+                <input 
+                  type="time" 
+                  value={schedule.time}
+                  onChange={(e) => setSchedule(prev => ({ ...prev, time: e.target.value }))}
+                  className="w-full pl-12 pr-4 py-4 rounded-2xl border-2 border-slate-100 bg-slate-50 outline-none focus:border-blue-500 font-bold text-slate-800"
+                />
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1">Interval (Hours)</label>
+              <div className="relative">
+                <RotateCcw className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
+                <input 
+                  type="number" 
+                  min="1"
+                  max="72"
+                  value={schedule.intervalHours}
+                  onChange={(e) => setSchedule(prev => ({ ...prev, intervalHours: parseInt(e.target.value) }))}
+                  className="w-full pl-12 pr-4 py-4 rounded-2xl border-2 border-slate-100 bg-slate-50 outline-none focus:border-blue-500 font-bold text-slate-800"
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="p-6 bg-slate-50 flex gap-3">
+          <button 
+            onClick={onClose}
+            className="flex-1 py-4 text-slate-500 font-bold hover:text-slate-700 transition-colors"
+          >
+            Cancel
+          </button>
+          <button 
+            onClick={() => onSave(schedule)}
+            className="flex-1 py-4 bg-blue-600 text-white rounded-2xl font-black shadow-lg shadow-blue-200 hover:bg-blue-700 transition-all"
+          >
+            Save Schedule
+          </button>
+        </div>
+      </motion.div>
+    </motion.div>
+  );
+};
+
+const ScanSeedOverlay = ({ onScan, onClose }: { onScan: (name: string) => void; onClose: () => void }) => (
+  <motion.div 
+    initial={{ opacity: 0 }}
+    animate={{ opacity: 1 }}
+    exit={{ opacity: 0 }}
+    className="fixed inset-0 z-[300] bg-slate-900/90 backdrop-blur-xl flex flex-col items-center justify-center p-8 text-center"
+  >
+    <div className="w-full max-w-xs aspect-square border-2 border-emerald-500/50 rounded-[3rem] relative overflow-hidden mb-8">
+      <div className="absolute inset-0 bg-gradient-to-b from-emerald-500/10 to-transparent" />
+      <motion.div 
+        animate={{ top: ['0%', '100%', '0%'] }}
+        transition={{ duration: 3, repeat: Infinity, ease: "linear" }}
+        className="absolute left-0 right-0 h-0.5 bg-emerald-400 shadow-[0_0_15px_rgba(52,211,153,0.8)] z-10"
+      />
+      <div className="absolute inset-0 flex items-center justify-center">
+        <Scan className="w-12 h-12 text-emerald-400/30" />
+      </div>
+    </div>
+    <h2 className="text-2xl font-black text-white mb-2">Scan Seed Pod</h2>
+    <p className="text-slate-400 text-sm mb-8">Align the QR code on your Airobreath seed pod within the frame.</p>
+    
+    <div className="grid grid-cols-2 gap-4 w-full max-w-xs">
+      <button 
+        onClick={() => onScan('Lavender')}
+        className="p-4 bg-white/10 hover:bg-white/20 rounded-2xl text-white text-xs font-bold transition-colors"
+      >
+        Simulate Scan
+      </button>
+      <button 
+        onClick={onClose}
+        className="p-4 bg-rose-500/20 hover:bg-rose-500/30 text-rose-400 rounded-2xl text-xs font-bold transition-colors"
+      >
+        Cancel
+      </button>
+    </div>
+  </motion.div>
+);
+
 // --- Main App ---
 
 export default function App() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
+  const [isScanningSeed, setIsScanningSeed] = useState(false);
+  const [isSchedulingPlantId, setIsSchedulingPlantId] = useState<string | null>(null);
   const [isVoiceActive, setIsVoiceActive] = useState(false);
   const [activeTab, setActiveTab] = useState<'dashboard' | 'plants' | 'tower' | 'settings' | 'exercise' | 'library' | 'chat'>('dashboard');
   const [weather, setWeather] = useState({ temp: 24, condition: 'Sunny', humidity: 45, city: 'San Francisco' });
@@ -235,15 +419,77 @@ export default function App() {
     purifiedVolume: 1240,
     leafTemp: 24.5,
     towerHumidity: 62,
+    mistIntensity: 45,
+    purificationMode: 'Auto',
     growthStage: 'Vegetative',
     moistureTarget: 65,
     plants: [
-      { id: '1', name: 'Basil', species: 'Ocimum basilicum', health: 98, moisture: 68, growthStage: 'Vegetative', lastWatered: Date.now() - 3600000, plantedAt: Date.now() - 1209600000 },
-      { id: '2', name: 'Mint', species: 'Mentha', health: 92, moisture: 62, growthStage: 'Vegetative', lastWatered: Date.now() - 7200000, plantedAt: Date.now() - 1814400000 },
-      { id: '3', name: 'Lettuce', species: 'Lactuca sativa', health: 95, moisture: 70, growthStage: 'Seedling', lastWatered: Date.now() - 1800000, plantedAt: Date.now() - 604800000 },
-      { id: '4', name: 'Kale', species: 'Brassica oleracea', health: 88, moisture: 58, growthStage: 'Vegetative', lastWatered: Date.now() - 10800000, plantedAt: Date.now() - 2419200000 },
+      { id: '1', name: 'Basil', species: 'Ocimum basilicum', health: 98, moisture: 68, growthStage: 'Vegetative', lastWatered: Date.now() - 3600000, plantedAt: Date.now() - 1209600000, schedule: { enabled: true, frequency: 'daily', time: '08:00' } },
+      { id: '2', name: 'Mint', species: 'Mentha', health: 92, moisture: 62, growthStage: 'Vegetative', lastWatered: Date.now() - 7200000, plantedAt: Date.now() - 1814400000, schedule: { enabled: true, frequency: 'interval', intervalHours: 12 } },
+      { id: '3', name: 'Lettuce', species: 'Lactuca sativa', health: 95, moisture: 70, growthStage: 'Seedling', lastWatered: Date.now() - 1800000, plantedAt: Date.now() - 604800000, schedule: { enabled: false, frequency: 'daily', time: '09:00' } },
+      { id: '4', name: 'Kale', species: 'Brassica oleracea', health: 88, moisture: 58, growthStage: 'Vegetative', lastWatered: Date.now() - 10800000, plantedAt: Date.now() - 2419200000, schedule: { enabled: true, frequency: 'daily', time: '07:30' } },
     ]
   });
+
+  const waterPlant = useCallback((plantId: string) => {
+    setTowerStatus(prev => ({
+      ...prev,
+      plants: prev.plants.map(p => p.id === plantId ? {
+        ...p,
+        lastWatered: Date.now(),
+        moisture: Math.min(100, p.moisture + 30)
+      } : p)
+    }));
+    
+    // Notification will be triggered by the moisture check useEffect or we can add it here
+    const plant = towerStatus.plants.find(p => p.id === plantId);
+    if (plant) {
+      setNotifications(prev => [{
+        id: `watered-${Date.now()}`,
+        type: 'watering',
+        title: 'Plant Watered',
+        message: `${plant.name} has been watered successfully.`,
+        timestamp: Date.now(),
+        read: false,
+        plantId: plant.id
+      }, ...prev]);
+    }
+  }, [towerStatus.plants]);
+
+  // Background Scheduling Logic
+  useEffect(() => {
+    const checkSchedules = () => {
+      const now = new Date();
+      const currentTime = format(now, 'HH:mm');
+      
+      towerStatus.plants.forEach(plant => {
+        if (!plant.schedule?.enabled) return;
+        
+        let shouldWater = false;
+        
+        if (plant.schedule.frequency === 'daily') {
+          if (plant.schedule.time === currentTime) {
+            const timeSinceLastWatered = Date.now() - plant.lastWatered;
+            if (timeSinceLastWatered > 61000) {
+              shouldWater = true;
+            }
+          }
+        } else if (plant.schedule.frequency === 'interval' && plant.schedule.intervalHours) {
+          const intervalMs = plant.schedule.intervalHours * 3600000;
+          if (Date.now() - plant.lastWatered >= intervalMs) {
+            shouldWater = true;
+          }
+        }
+        
+        if (shouldWater) {
+          waterPlant(plant.id);
+        }
+      });
+    };
+
+    const interval = setInterval(checkSchedules, 60000);
+    return () => clearInterval(interval);
+  }, [towerStatus.plants, waterPlant]);
 
   const [notifications, setNotifications] = useState<Notification[]>([
     {
@@ -711,6 +957,63 @@ export default function App() {
                 nightMode={nightMode}
               />
             )}
+
+            {isScanningSeed && (
+              <ScanSeedOverlay 
+                onClose={() => setIsScanningSeed(false)}
+                onScan={(name) => {
+                  const newPlant: Plant = {
+                    id: Date.now().toString(),
+                    name: name,
+                    species: `${name} Hybrid`,
+                    health: 100,
+                    moisture: 75,
+                    growthStage: 'Seedling',
+                    lastWatered: Date.now(),
+                    plantedAt: Date.now()
+                  };
+                  setTowerStatus(prev => ({
+                    ...prev,
+                    plants: [newPlant, ...prev.plants]
+                  }));
+                  setIsScanningSeed(false);
+                  
+                  setNotifications(prev => [{
+                    id: `new-${Date.now()}`,
+                    type: 'system',
+                    title: 'New Plant Added',
+                    message: `${name} has been successfully added to your tower.`,
+                    timestamp: Date.now(),
+                    read: false
+                  }, ...prev]);
+                }}
+              />
+            )}
+
+            {isSchedulingPlantId && (
+              <WateringScheduleModal 
+                plant={towerStatus.plants.find(p => p.id === isSchedulingPlantId)!}
+                onClose={() => setIsSchedulingPlantId(null)}
+                onSave={(schedule) => {
+                  setTowerStatus(prev => ({
+                    ...prev,
+                    plants: prev.plants.map(p => p.id === isSchedulingPlantId ? { ...p, schedule } : p)
+                  }));
+                  setIsSchedulingPlantId(null);
+                  
+                  // Add notification
+                  const plantName = towerStatus.plants.find(p => p.id === isSchedulingPlantId)?.name;
+                  setNotifications(prev => [{
+                    id: `schedule-${Date.now()}`,
+                    type: 'system',
+                    title: 'Schedule Updated',
+                    message: `Watering schedule for ${plantName} has been updated.`,
+                    timestamp: Date.now(),
+                    read: false
+                  }, ...prev]);
+                }}
+              />
+            )}
           </AnimatePresence>
         </header>
 
@@ -937,10 +1240,45 @@ export default function App() {
                     <h2 className="text-2xl font-bold text-slate-800">My Plants</h2>
                     <p className="text-sm text-slate-500">Manage your hydroponic garden</p>
                   </div>
-                  <button className="p-3 bg-emerald-500 text-white rounded-2xl shadow-lg shadow-emerald-200 hover:bg-emerald-600 transition-colors">
-                    <Plus className="w-5 h-5" />
-                  </button>
+                  <div className="flex gap-2">
+                    <button 
+                      onClick={() => setIsScanningSeed(true)}
+                      className="p-3 bg-slate-900 text-white rounded-2xl shadow-lg hover:bg-slate-800 transition-colors flex items-center gap-2"
+                    >
+                      <Scan className="w-5 h-5" />
+                      <span className="text-xs font-bold hidden sm:inline">Scan Pod</span>
+                    </button>
+                    <button className="p-3 bg-emerald-500 text-white rounded-2xl shadow-lg shadow-emerald-200 hover:bg-emerald-600 transition-colors">
+                      <Plus className="w-5 h-5" />
+                    </button>
+                  </div>
                 </div>
+
+                {/* Nutrient Assistant */}
+                <Card className="bg-emerald-900 text-white border-none overflow-hidden relative">
+                  <div className="relative z-10 p-6">
+                    <div className="flex items-center gap-2 mb-4">
+                      <Zap className="w-4 h-4 text-emerald-400" />
+                      <h3 className="text-[10px] font-black uppercase tracking-widest">Nutrient Assistant</h3>
+                    </div>
+                    <div className="flex items-end justify-between mb-4">
+                      <div>
+                        <div className="text-3xl font-black">{towerStatus.nutrientLevel}%</div>
+                        <div className="text-[10px] text-emerald-100/60 font-bold uppercase">Current Reservoir</div>
+                      </div>
+                      <button className="px-4 py-2 bg-emerald-500 text-white rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-emerald-400 transition-colors">
+                        Refill Guide
+                      </button>
+                    </div>
+                    <div className="w-full h-2 bg-white/10 rounded-full overflow-hidden">
+                      <div className="h-full bg-emerald-400" style={{ width: `${towerStatus.nutrientLevel}%` }} />
+                    </div>
+                    <p className="mt-4 text-[10px] text-emerald-100/60 font-medium italic">
+                      "Next scheduled dose in 4 days. Add 25ml of Airo-Grow A."
+                    </p>
+                  </div>
+                  <Droplets className="absolute -right-4 -bottom-4 w-24 h-24 text-emerald-800/30" />
+                </Card>
 
                 {/* Moisture Control Global */}
                 <Card nightMode={nightMode} className="bg-blue-50 border-blue-100">
@@ -1026,7 +1364,28 @@ export default function App() {
                           Last watered: {format(plant.lastWatered, 'HH:mm')}
                         </div>
                         <div className="flex gap-2">
-                          <button className="px-3 py-1.5 text-xs font-bold text-blue-600 bg-blue-50 rounded-lg hover:bg-blue-100 transition-colors">
+                          <button 
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setIsSchedulingPlantId(plant.id);
+                            }}
+                            className={cn(
+                              "p-1.5 rounded-lg transition-colors relative",
+                              plant.schedule?.enabled ? "bg-emerald-50 text-emerald-600" : "bg-slate-50 text-slate-400 hover:text-slate-600"
+                            )}
+                          >
+                            <Clock className="w-4 h-4" />
+                            {plant.schedule?.enabled && (
+                              <div className="absolute -top-1 -right-1 w-2 h-2 bg-emerald-500 rounded-full border-2 border-white" />
+                            )}
+                          </button>
+                          <button 
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              waterPlant(plant.id);
+                            }}
+                            className="px-3 py-1.5 text-xs font-bold text-blue-600 bg-blue-50 rounded-lg hover:bg-blue-100 transition-colors"
+                          >
                             Water Now
                           </button>
                           <button className="px-3 py-1.5 text-xs font-bold text-slate-600 bg-slate-50 rounded-lg hover:bg-slate-100 transition-colors">
@@ -1143,6 +1502,33 @@ export default function App() {
                         <div className="text-[10px] font-bold text-slate-400 uppercase">Age</div>
                       </Card>
                     </div>
+
+                    {/* Watering Schedule Card */}
+                    <Card nightMode={nightMode} className="p-6 space-y-4">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-2xl bg-blue-100 flex items-center justify-center text-blue-600">
+                            <Clock className="w-6 h-6" />
+                          </div>
+                          <div>
+                            <h3 className="font-bold text-slate-800">Watering Schedule</h3>
+                            <p className="text-xs text-slate-400">
+                              {selectedPlant.schedule?.enabled 
+                                ? (selectedPlant.schedule.frequency === 'daily' 
+                                    ? `Daily at ${selectedPlant.schedule.time}` 
+                                    : `Every ${selectedPlant.schedule.intervalHours} hours`)
+                                : 'Schedule Disabled'}
+                            </p>
+                          </div>
+                        </div>
+                        <button 
+                          onClick={() => setIsSchedulingPlantId(selectedPlant.id)}
+                          className="px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-black uppercase tracking-widest hover:bg-blue-700 transition-colors"
+                        >
+                          Edit
+                        </button>
+                      </div>
+                    </Card>
 
                     {/* Care Instructions */}
                     <Card nightMode={nightMode} className="space-y-4">
@@ -1485,62 +1871,119 @@ export default function App() {
                   </Card>
                 </div>
 
-                {/* System Controls Section */}
+                {/* Smart Control Center */}
                 <div className="space-y-4">
-                  <h3 className="text-sm font-black text-slate-400 uppercase tracking-widest px-1">System Controls</h3>
+                  <div className="flex items-center justify-between px-1">
+                    <h3 className="text-sm font-black text-slate-400 uppercase tracking-widest">Smart Control Center</h3>
+                    <div className="flex gap-2">
+                      {['Auto', 'Turbo', 'Silent', 'Eco'].map(mode => (
+                        <button 
+                          key={mode}
+                          onClick={() => setTowerStatus(prev => ({ ...prev, purificationMode: mode as any }))}
+                          className={cn(
+                            "px-3 py-1 rounded-full text-[8px] font-black uppercase tracking-tighter transition-all",
+                            towerStatus.purificationMode === mode 
+                              ? "bg-emerald-500 text-white shadow-lg shadow-emerald-200" 
+                              : "bg-slate-100 text-slate-400 hover:bg-slate-200"
+                          )}
+                        >
+                          {mode}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
                   <div className="grid grid-cols-2 gap-4">
                     <button 
                       onClick={() => setTowerStatus(prev => ({ ...prev, lightsOn: !prev.lightsOn }))}
                       className={cn(
-                        "p-6 rounded-[32px] border-2 transition-all duration-300 flex flex-col items-center gap-3",
+                        "p-6 rounded-[32px] border-2 transition-all duration-300 flex flex-col items-center gap-3 relative overflow-hidden group",
                         towerStatus.lightsOn 
                           ? "bg-amber-50 border-amber-200 text-amber-600 shadow-lg shadow-amber-100" 
                           : "bg-white border-slate-100 text-slate-400 grayscale"
                       )}
                     >
-                      <Sun className={cn("w-10 h-10 transition-transform duration-500", towerStatus.lightsOn && "scale-110")} />
-                      <span className="font-black text-xs uppercase tracking-widest">Grow Lights</span>
+                      <div className={cn(
+                        "absolute inset-0 bg-gradient-to-br from-amber-200/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity",
+                        towerStatus.lightsOn && "opacity-100"
+                      )} />
+                      <Sun className={cn("w-10 h-10 relative z-10 transition-transform duration-500", towerStatus.lightsOn && "scale-110")} />
+                      <span className="font-black text-[10px] uppercase tracking-widest relative z-10">Grow Lights</span>
+                      <div className="text-[8px] font-bold opacity-60 relative z-10">{towerStatus.lightsOn ? 'ON' : 'OFF'}</div>
                     </button>
 
                     <button 
                       onClick={() => setTowerStatus(prev => ({ ...prev, pumpActive: !prev.pumpActive }))}
                       className={cn(
-                        "p-6 rounded-[32px] border-2 transition-all duration-300 flex flex-col items-center gap-3",
+                        "p-6 rounded-[32px] border-2 transition-all duration-300 flex flex-col items-center gap-3 relative overflow-hidden group",
                         towerStatus.pumpActive 
                           ? "bg-blue-50 border-blue-200 text-blue-600 shadow-lg shadow-blue-100" 
                           : "bg-white border-slate-100 text-slate-400 grayscale"
                       )}
                     >
-                      <Waves className={cn("w-10 h-10 transition-transform duration-500", towerStatus.pumpActive && "animate-pulse")} />
-                      <span className="font-black text-xs uppercase tracking-widest">Water Pump</span>
+                      <div className={cn(
+                        "absolute inset-0 bg-gradient-to-br from-blue-200/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity",
+                        towerStatus.pumpActive && "opacity-100"
+                      )} />
+                      <Waves className={cn("w-10 h-10 relative z-10 transition-transform duration-500", towerStatus.pumpActive && "animate-pulse")} />
+                      <span className="font-black text-[10px] uppercase tracking-widest relative z-10">Water Pump</span>
+                      <div className="text-[8px] font-bold opacity-60 relative z-10">{towerStatus.pumpActive ? 'ACTIVE' : 'PAUSED'}</div>
                     </button>
                   </div>
 
-                  <Card className="p-6 space-y-6">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-4">
-                        <div className={cn(
-                          "w-12 h-12 rounded-2xl flex items-center justify-center transition-colors",
-                          towerStatus.fanSpeed > 0 ? "bg-purple-100 text-purple-600" : "bg-slate-100 text-slate-400"
-                        )}>
-                          <Fan className={cn("w-6 h-6", towerStatus.fanSpeed > 0 && "animate-spin")} style={{ animationDuration: `${3 - (towerStatus.fanSpeed / 100) * 2.5}s` }} />
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <Card className="p-6 space-y-6">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-4">
+                          <div className={cn(
+                            "w-12 h-12 rounded-2xl flex items-center justify-center transition-colors",
+                            towerStatus.fanSpeed > 0 ? "bg-purple-100 text-purple-600" : "bg-slate-100 text-slate-400"
+                          )}>
+                            <Fan className={cn("w-6 h-6", towerStatus.fanSpeed > 0 && "animate-spin")} style={{ animationDuration: `${3 - (towerStatus.fanSpeed / 100) * 2.5}s` }} />
+                          </div>
+                          <div>
+                            <div className="font-bold text-slate-800">Purification Fan</div>
+                            <div className="text-[10px] text-slate-400 font-bold uppercase">Variable Speed</div>
+                          </div>
                         </div>
-                        <div>
-                          <div className="font-bold text-slate-800">Purification Fan</div>
-                          <div className="text-[10px] text-slate-400 font-bold uppercase">Variable Speed</div>
-                        </div>
+                        <div className="text-xl font-black text-slate-800">{towerStatus.fanSpeed}%</div>
                       </div>
-                      <div className="text-xl font-black text-slate-800">{towerStatus.fanSpeed}%</div>
-                    </div>
-                    <input 
-                      type="range" 
-                      min="0" 
-                      max="100" 
-                      value={towerStatus.fanSpeed}
-                      onChange={(e) => setTowerStatus(prev => ({ ...prev, fanSpeed: parseInt(e.target.value) }))}
-                      className="w-full h-3 bg-slate-100 rounded-full appearance-none cursor-pointer accent-emerald-500"
-                    />
-                  </Card>
+                      <input 
+                        type="range" 
+                        min="0" 
+                        max="100" 
+                        value={towerStatus.fanSpeed}
+                        onChange={(e) => setTowerStatus(prev => ({ ...prev, fanSpeed: parseInt(e.target.value) }))}
+                        className="w-full h-3 bg-slate-100 rounded-full appearance-none cursor-pointer accent-emerald-500"
+                      />
+                    </Card>
+
+                    <Card className="p-6 space-y-6">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-4">
+                          <div className={cn(
+                            "w-12 h-12 rounded-2xl flex items-center justify-center transition-colors",
+                            towerStatus.mistIntensity > 0 ? "bg-cyan-100 text-cyan-600" : "bg-slate-100 text-slate-400"
+                          )}>
+                            <Cloud className={cn("w-6 h-6", towerStatus.mistIntensity > 0 && "animate-bounce")} />
+                          </div>
+                          <div>
+                            <div className="font-bold text-slate-800">Mist Intensity</div>
+                            <div className="text-[10px] text-slate-400 font-bold uppercase">Ultrasonic Humidifier</div>
+                          </div>
+                        </div>
+                        <div className="text-xl font-black text-slate-800">{towerStatus.mistIntensity}%</div>
+                      </div>
+                      <input 
+                        type="range" 
+                        min="0" 
+                        max="100" 
+                        value={towerStatus.mistIntensity}
+                        onChange={(e) => setTowerStatus(prev => ({ ...prev, mistIntensity: parseInt(e.target.value) }))}
+                        className="w-full h-3 bg-slate-100 rounded-full appearance-none cursor-pointer accent-cyan-500"
+                      />
+                    </Card>
+                  </div>
                 </div>
 
                 {/* Maintenance & Impact */}

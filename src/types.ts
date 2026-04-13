@@ -26,6 +26,13 @@ export interface PlantAnalysis {
   timestamp: number;
 }
 
+export interface WateringSchedule {
+  enabled: boolean;
+  frequency: 'daily' | 'interval';
+  intervalHours?: number;
+  time?: string; // HH:mm format
+}
+
 export interface Plant {
   id: string;
   name: string;
@@ -37,6 +44,7 @@ export interface Plant {
   plantedAt: number; // timestamp
   photoUrl?: string;
   analysis?: PlantAnalysis;
+  schedule?: WateringSchedule;
 }
 
 export interface HydroTowerStatus {
@@ -50,6 +58,8 @@ export interface HydroTowerStatus {
   purifiedVolume: number; // in m3
   leafTemp: number; // in Celsius
   towerHumidity: number; // 0 to 100
+  mistIntensity: number; // 0 to 100
+  purificationMode: 'Auto' | 'Turbo' | 'Silent' | 'Eco';
   growthStage: 'Seedling' | 'Vegetative' | 'Flowering' | 'Harvest';
   moistureTarget: number; // 0 to 100
   plants: Plant[];
